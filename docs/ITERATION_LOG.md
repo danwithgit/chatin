@@ -182,9 +182,23 @@ npm run deploy
 - [x] **F-16 / F-17 国家排除与隐藏 IP 设置面板**
 - [x] **F-18 Missed Connections 寻人启事墙 + 寻人海报 PNG**
 
-### Iteration 3 — P3 观测与正式开源
-- [ ] **F-19 轻量观测与熔断**：记录在线人数、匹配耗时、封禁数与翻译日预算自动熔断。
-- [ ] **F-20 开源整理**：补充 `LICENSE`（建议 AGPL-3.0 或 Open-Core 分层）、`CONTRIBUTING.md`、GitHub Actions CI（`typecheck` + `test` + `build`）以及可选的 Node/Redis 自托管运行壳（复用 100% `packages/core`）。
+### Iteration 3 — P3 轻量观测、成本熔断与开源发布套件（2026-12-12）
+
+**状态**：✅ 已完成（P0 / P1 / P2 / P3 全阶段交付闭环）
+
+#### 已交付内容
+- **F-19 轻量观测与翻译日预算熔断**：
+  - D1 新增 `daily_usage` 计数表与 `consumeGlobalDailyQuota`（受 `DAILY_TRANSLATE_LIMIT` 控制，默认 10,000 次/日），防止被恶意脚本刷爆翻译 API 账单。
+  - 新增零 PII 的 `GET /api/health` 接口与公开状态页 `apps/web/src/routes/status.tsx`（`/status`），展示分片数、D1 状态、活跃封禁数、今日翻译用量与熔断状态、插件/Feature Flag 开关。
+  - 补齐 `ENABLE_BILLING=true` 下 `POST /api/missed` 与 `GET /api/missed/confirm` 的 Stripe $5 寻人帖支付闭环。
+- **F-20 开源发布套件与回归自动化**：
+  - 新增 `LICENSE`（AGPL-3.0）、`CONTRIBUTING.md`、`SECURITY.md`、`.github/workflows/ci.yml`（push/PR 自动跑 `typecheck` + `test` + `build`）与完整版开源 `README.md`。
+  - 沉淀可一键执行的真机 `workerd` 端到端回归脚本 `scripts/e2e-smoke.mjs`（`npm run test:e2e`），覆盖 9 个 SSR 路由、CSWSH、双 Cookie 恢复码轮换、自动直译与熔断计数、Hide IP、外链防绕过、私密房 FIFO 队列、留言墙与寻人启事私钥信箱全流程。
+
+#### 完成清单
+- [x] **F-19 轻量观测（`/api/health` + `/status`）与全站翻译日预算硬熔断**
+- [x] **F-20 开源协议、贡献指南、安全政策、GitHub Actions CI 与一键 E2E 回归套件**
+- [ ] **（后续按需扩展）Node.js / Redis 自托管运行壳**：当前 `packages/core` 与 `packages/plugins/*` 已 100% 零 Cloudflare 依赖，未来社区如有非 Cloudflare 自托管需求，新增约 300 行 `apps/server-node` 即可无缝复用全部核心逻辑与前端。
 
 ---
 

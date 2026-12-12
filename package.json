@@ -13,6 +13,7 @@
     "build": "npm --workspace @chatin/web run build",
     "deploy": "npm --workspace @chatin/web run deploy",
     "test": "vitest run",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
     "typecheck": "npm --workspace @chatin/web run typecheck"
   },
   "devDependencies": {
