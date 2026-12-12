@@ -39,6 +39,7 @@ import {
   addMissedReply,
   createMissedPost,
   createPassRecord,
+  getSystemMetricsSummary,
   listMissedPosts,
   listMissedRepliesForAuthor,
   markMissedPostFound,
@@ -195,6 +196,25 @@ export default {
     const url = new URL(request.url)
     const features = getPublicFeatureFlags(env)
     const isLocal = isLocalDevUrl(url)
+
+    // 0. P3 Lightweight Health & Observability endpoint (zero PII)
+    if (url.pathname === '/api/health' && request.method === 'GET') {
+      const dailyLimit =
+        Number.parseInt(env.DAILY_TRANSLATE_LIMIT ?? '10000', 10) || 10000
+      const metrics = await getSystemMetricsSummary(env.DB, dailyLimit)
+      return jsonResponse({
+        ok: true,
+        service: 'chatin',
+        shards: getMatchShardCount(env),
+        features,
+        providers: {
+          moderation: env.MODERATION_PROVIDER || 'local',
+          translate: env.TRANSLATE_PROVIDER || 'none',
+        },
+        metrics,
+        ts: Date.now(),
+      })
+    }
 
     // 1. Session bootstrap, feature flags & verified active 24h passes
     if (url.pathname === '/api/session') {
@@ -431,13 +451,42 @@ export default {
           )
         }
 
-        const authorSecret = generateAuthorSecret()
-        const authorSecretHash = await sha256Hex(authorSecret)
         const countryFrom =
           parsed.data.countryFrom?.toUpperCase() ||
           (getClientCountry(request) !== 'XX' ? getClientCountry(request) : null)
         const countryTo = parsed.data.countryTo?.toUpperCase() || null
 
+        if (features.enableBilling) {
+          if (!env.STRIPE_SECRET_KEY) {
+            return jsonResponse(
+              { error: 'Billing is enabled but STRIPE_SECRET_KEY is not configured.' },
+              503,
+            )
+          }
+          const authorSecret = generateAuthorSecret()
+          const authorSecretHash = await sha256Hex(authorSecret)
+          const session = await createStripeCheckoutSession({
+            secretKey: env.STRIPE_SECRET_KEY,
+            product: 'missed_connection',
+            successUrl: `${url.origin}/missed-connections?mc_session={CHECKOUT_SESSION_ID}`,
+            cancelUrl: `${url.origin}/missed-connections`,
+            metadata: {
+              kind: 'missed_connection',
+              title: parsed.data.title.slice(0, 80),
+              content: parsed.data.content.slice(0, 480),
+              countryFrom: countryFrom ?? '',
+              countryTo: countryTo ?? '',
+              authorSecretHash,
+            },
+          })
+          return jsonResponse(
+            { mode: 'stripe', checkoutUrl: session.url, authorSecret },
+            200,
+          )
+        }
+
+        const authorSecret = generateAuthorSecret()
+        const authorSecretHash = await sha256Hex(authorSecret)
         const post = await createMissedPost(env.DB, {
           title: parsed.data.title,
           content: parsed.data.content,
@@ -445,9 +494,31 @@ export default {
           countryTo,
           authorSecretHash,
         })
-        return jsonResponse({ post, authorSecret }, 201)
+        return jsonResponse({ mode: 'free', post, authorSecret }, 201)
       }
       return jsonResponse({ error: 'Method not allowed.' }, 405)
+    }
+
+    if (url.pathname === '/api/missed/confirm' && request.method === 'GET') {
+      const sessionId = url.searchParams.get('session_id')?.trim()
+      if (!sessionId || !env.STRIPE_SECRET_KEY) {
+        return jsonResponse({ error: 'Missing session_id or Stripe config.' }, 400)
+      }
+      const session = await retrieveStripeCheckoutSession({
+        secretKey: env.STRIPE_SECRET_KEY,
+        sessionId,
+      })
+      if (session.paymentStatus !== 'paid' || session.metadata.kind !== 'missed_connection') {
+        return jsonResponse({ error: 'Payment not completed.' }, 402)
+      }
+      const post = await createMissedPost(env.DB, {
+        title: session.metadata.title || 'Missed Connection',
+        content: session.metadata.content || '',
+        countryFrom: session.metadata.countryFrom || null,
+        countryTo: session.metadata.countryTo || null,
+        authorSecretHash: session.metadata.authorSecretHash || '',
+      })
+      return jsonResponse({ post }, 201)
     }
 
     const missedSubMatch = url.pathname.match(

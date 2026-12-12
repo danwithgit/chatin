@@ -16,7 +16,10 @@ import {
   normalizeLangCode,
 } from '@chatin/plugin-translate'
 import { RoomClientEventSchema, type RoomServerEvent } from '@chatin/protocol'
-import { consumeTranslatePassQuota } from '../lib/d1-store'
+import {
+  consumeGlobalDailyQuota,
+  consumeTranslatePassQuota,
+} from '../lib/d1-store'
 import type {
   AbuseFeedbackPayload,
   CloudflareEnv,
@@ -286,10 +289,18 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
         meta.translatedCount < MAX_TRANSLATED_PER_ROOM
 
       if (shouldTranslate && peerAtt) {
+        const dailyLimit =
+          Number.parseInt(this.env.DAILY_TRANSLATE_LIMIT ?? '10000', 10) || 10000
         const passId = att.translatePassId ?? peerAtt.translatePassId
-        const quotaOk = passId
-          ? await consumeTranslatePassQuota(this.env.DB, passId, nowMs)
-          : true
+        const globalOk = await consumeGlobalDailyQuota(
+          this.env.DB,
+          'translations',
+          dailyLimit,
+          nowMs,
+        )
+        const quotaOk =
+          globalOk &&
+          (passId ? await consumeTranslatePassQuota(this.env.DB, passId, nowMs) : true)
 
         if (quotaOk) {
           const translator = createTranslationProvider({

@@ -84,6 +84,22 @@ export function MissedConnectionsView({ locale }: { locale: Locale }) {
     setSavedKeys(loadSavedKeys())
     const params = new URLSearchParams(window.location.search)
     setHighlightId(params.get('post'))
+    const mcSession = params.get('mc_session')
+    if (mcSession) {
+      fetch(`/api/missed/confirm?session_id=${encodeURIComponent(mcSession)}`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ post?: MissedPostPublic }>) : null))
+        .then((data) => {
+          const pendingSecret = window.sessionStorage.getItem('chatin_pending_mc_secret')
+          if (data?.post && pendingSecret) {
+            saveAuthorKey(data.post.id, pendingSecret)
+            window.sessionStorage.removeItem('chatin_pending_mc_secret')
+            setSavedKeys(loadSavedKeys())
+            setNewSecretBanner({ postId: data.post.id, secret: pendingSecret })
+          }
+          void loadPosts()
+        })
+        .catch(() => {})
+    }
     void loadPosts()
   }, [])
 
@@ -102,12 +118,19 @@ export function MissedConnectionsView({ locale }: { locale: Locale }) {
         }),
       })
       const data = (await res.json()) as {
+        mode?: 'stripe' | 'free'
+        checkoutUrl?: string
         post?: MissedPostPublic
         authorSecret?: string
         error?: string
       }
       if (!res.ok) {
         setFormError(data.error ?? 'Failed to publish notice.')
+        return
+      }
+      if (data.mode === 'stripe' && data.checkoutUrl && data.authorSecret) {
+        window.sessionStorage.setItem('chatin_pending_mc_secret', data.authorSecret)
+        window.location.href = data.checkoutUrl
         return
       }
       if (data.post && data.authorSecret) {

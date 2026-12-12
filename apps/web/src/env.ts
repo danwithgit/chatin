@@ -9,6 +9,7 @@ export interface CloudflareEnv extends RuntimeEnvLike {
   AI?: WorkersAiBindingLike
   MODERATION_PROVIDER?: string
   TRANSLATE_PROVIDER?: string
+  DAILY_TRANSLATE_LIMIT?: string
   OPENAI_API_KEY?: string
   OPENAI_TRANSLATE_MODEL?: string
   STRIPE_SECRET_KEY?: string

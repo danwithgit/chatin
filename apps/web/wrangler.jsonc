@@ -14,7 +14,8 @@
     "FEATURE_AUTO_TRANSLATE": "true",
     "FEATURE_MISSED_CONNECTIONS": "true",
     "MODERATION_PROVIDER": "local",
-    "TRANSLATE_PROVIDER": "mock"
+    "TRANSLATE_PROVIDER": "mock",
+    "DAILY_TRANSLATE_LIMIT": "10000"
   },
   "d1_databases": [
     {

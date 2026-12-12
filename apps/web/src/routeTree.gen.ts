@@ -15,6 +15,7 @@ import { Route as MissedConnectionsRouteImport } from './routes/missed-connectio
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RulesRouteImport } from './routes/rules'
 import { Route as SecretRouteImport } from './routes/secret'
+import { Route as StatusRouteImport } from './routes/status'
 import { Route as WallRouteImport } from './routes/wall'
 import { Route as RCodeRouteImport } from './routes/r.$code'
 
@@ -48,6 +49,11 @@ const SecretRoute = SecretRouteImport.update({
   path: '/secret',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StatusRoute = StatusRouteImport.update({
+  id: '/status',
+  path: '/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WallRoute = WallRouteImport.update({
   id: '/wall',
   path: '/wall',
@@ -66,6 +72,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/rules': typeof RulesRoute
   '/secret': typeof SecretRoute
+  '/status': typeof StatusRoute
   '/wall': typeof WallRoute
   '/r/$code': typeof RCodeRoute
 }
@@ -76,6 +83,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/rules': typeof RulesRoute
   '/secret': typeof SecretRoute
+  '/status': typeof StatusRoute
   '/wall': typeof WallRoute
   '/r/$code': typeof RCodeRoute
 }
@@ -87,6 +95,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/rules': typeof RulesRoute
   '/secret': typeof SecretRoute
+  '/status': typeof StatusRoute
   '/wall': typeof WallRoute
   '/r/$code': typeof RCodeRoute
 }
@@ -99,6 +108,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/rules'
     | '/secret'
+    | '/status'
     | '/wall'
     | '/r/$code'
   fileRoutesByTo: FileRoutesByTo
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/rules'
     | '/secret'
+    | '/status'
     | '/wall'
     | '/r/$code'
   id:
@@ -119,6 +130,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/rules'
     | '/secret'
+    | '/status'
     | '/wall'
     | '/r/$code'
   fileRoutesById: FileRoutesById
@@ -130,6 +142,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   RulesRoute: typeof RulesRoute
   SecretRoute: typeof SecretRoute
+  StatusRoute: typeof StatusRoute
   WallRoute: typeof WallRoute
   RCodeRoute: typeof RCodeRoute
 }
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SecretRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/status': {
+      id: '/status'
+      path: '/status'
+      fullPath: '/status'
+      preLoaderRoute: typeof StatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/wall': {
       id: '/wall'
       path: '/wall'
@@ -202,6 +222,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   RulesRoute: RulesRoute,
   SecretRoute: SecretRoute,
+  StatusRoute: StatusRoute,
   WallRoute: WallRoute,
   RCodeRoute: RCodeRoute,
 }

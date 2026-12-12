@@ -87,7 +87,18 @@ function RootLayout() {
           </main>
 
           <footer className="border-t border-zinc-900 py-5 text-center text-xs text-zinc-500">
-            ChatIn · Open-source scalable anonymous 1-on-1 text chat
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <span>ChatIn · Open-source scalable anonymous 1-on-1 text chat</span>
+              <Link to="/status" className="text-zinc-400 hover:text-zinc-200">
+                Status
+              </Link>
+              <Link to="/rules" className="text-zinc-400 hover:text-zinc-200">
+                {t.navRules}
+              </Link>
+              <Link to="/privacy" className="text-zinc-400 hover:text-zinc-200">
+                {t.navPrivacy}
+              </Link>
+            </div>
           </footer>
         </div>
         <Scripts />

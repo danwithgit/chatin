@@ -50,8 +50,110 @@ export async function ensureCoreTables(db: D1Database): Promise<void> {
       expires_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS daily_usage (
+      day TEXT NOT NULL,
+      metric TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, metric)
+    )`),
   ])
   allTablesEnsured = true
+}
+
+function getUtcDayKey(nowMs = Date.now()): string {
+  return new Date(nowMs).toISOString().slice(0, 10)
+}
+
+/**
+ * Global site-wide daily circuit breaker for translation/AI API spend.
+ */
+export async function consumeGlobalDailyQuota(
+  db: D1Database | undefined,
+  metric: 'translations',
+  dailyLimit: number,
+  nowMs = Date.now(),
+): Promise<boolean> {
+  if (dailyLimit <= 0) return false
+  if (!db) return true
+  await ensureCoreTables(db)
+  const day = getUtcDayKey(nowMs)
+
+  await db
+    .prepare(
+      `INSERT INTO daily_usage (day, metric, count) VALUES (?, ?, 0)
+       ON CONFLICT(day, metric) DO NOTHING`,
+    )
+    .bind(day, metric)
+    .run()
+
+  const res = await db
+    .prepare(
+      `UPDATE daily_usage
+       SET count = count + 1
+       WHERE day = ? AND metric = ? AND count < ?`,
+    )
+    .bind(day, metric, dailyLimit)
+    .run()
+
+  return (res.meta?.changes ?? 0) > 0
+}
+
+export async function getSystemMetricsSummary(
+  db: D1Database | undefined,
+  dailyTranslateLimit: number,
+  nowMs = Date.now(),
+): Promise<{
+  dbReady: boolean
+  activePasses: number
+  openMissedPosts: number
+  activeBans: number
+  todayTranslations: number
+  dailyTranslateLimit: number
+  translateCircuitOpen: boolean
+}> {
+  if (!db) {
+    return {
+      dbReady: false,
+      activePasses: 0,
+      openMissedPosts: 0,
+      activeBans: 0,
+      todayTranslations: 0,
+      dailyTranslateLimit,
+      translateCircuitOpen: false,
+    }
+  }
+
+  await ensureCoreTables(db)
+  const day = getUtcDayKey(nowMs)
+
+  const [passesRow, missedRow, bansRow, usageRow] = await Promise.all([
+    db
+      .prepare(`SELECT COUNT(*) AS c FROM passes WHERE status = 'active' AND expires_at > ?`)
+      .bind(nowMs)
+      .first<{ c: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS c FROM missed_connections WHERE status = 'open'`)
+      .first<{ c: number }>(),
+    db
+      .prepare(`SELECT COUNT(*) AS c FROM bans WHERE expires_at > ?`)
+      .bind(nowMs)
+      .first<{ c: number }>(),
+    db
+      .prepare(`SELECT count AS c FROM daily_usage WHERE day = ? AND metric = 'translations'`)
+      .bind(day)
+      .first<{ c: number }>(),
+  ])
+
+  const todayTranslations = Number(usageRow?.c ?? 0)
+  return {
+    dbReady: true,
+    activePasses: Number(passesRow?.c ?? 0),
+    openMissedPosts: Number(missedRow?.c ?? 0),
+    activeBans: Number(bansRow?.c ?? 0),
+    todayTranslations,
+    dailyTranslateLimit,
+    translateCircuitOpen: todayTranslations >= dailyTranslateLimit,
+  }
 }
 
 // ============================================================================
