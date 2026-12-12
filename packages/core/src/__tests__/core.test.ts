@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   MatchQueueEngine,
+  SecretQueueEngine,
   checkSlidingWindowLimit,
   computeBanDurationSec,
   createEmptyAbuseHistory,
   generateRecoveryCode,
+  generateSecretRoomCode,
   getRemainingCooldownSec,
   hashSessionId,
   isExemptGreeting,
@@ -157,5 +159,32 @@ describe('crypto tokens & recovery codes', () => {
     expect(await hashSessionId('salt-1', 'sid-abc')).toHaveLength(64)
     expect(() => resolveRuntimeSecret('', 'TOKEN_SIGNING_SECRET', false)).toThrow()
     expect(resolveRuntimeSecret('', 'TOKEN_SIGNING_SECRET', true)).toContain('local-dev-fallback')
+  })
+})
+
+describe('SecretQueueEngine', () => {
+  it('connects first guest immediately and queues subsequent guests in FIFO order', () => {
+    const code = generateSecretRoomCode()
+    expect(code).toMatch(/^[a-z2-9]{8}$/)
+
+    const q = new SecretQueueEngine()
+    expect(
+      q.enqueueGuest({ guestId: 'g1', sidHash: 's1', country: 'US', joinedAt: 1 }, true),
+    ).toEqual({ status: 'active' })
+    expect(
+      q.enqueueGuest({ guestId: 'g2', sidHash: 's2', country: 'JP', joinedAt: 2 }, true),
+    ).toEqual({ status: 'queued', position: 1 })
+    expect(
+      q.enqueueGuest({ guestId: 'g3', sidHash: 's3', country: 'GB', joinedAt: 3 }, true),
+    ).toEqual({ status: 'queued', position: 2 })
+
+    const { previous, next } = q.promoteNext(true)
+    expect(previous?.guestId).toBe('g1')
+    expect(next?.guestId).toBe('g2')
+    expect(q.getPosition('g3')).toBe(1)
+
+    // Disconnecting waiting guest updates queue cleanly
+    expect(q.removeGuest('g3')).toEqual({ wasActive: false, removed: true })
+    expect(q.queueLength).toBe(0)
   })
 })

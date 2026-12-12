@@ -150,3 +150,116 @@ export interface PublicFeatureFlags {
   autoTranslate: boolean
   missedConnections: boolean
 }
+
+// ============================================================================
+// P1: Secret Rooms (1-on-1 Host + FIFO Guest Queue)
+// ============================================================================
+
+export const SecretCodeSchema = z
+  .string()
+  .regex(/^[a-z0-9]{6,12}$/, 'Invalid secret room code')
+
+export const SecretClientEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('send_msg'),
+    text: z.string().min(1).max(500),
+    clientMsgId: z.string().min(1).max(64).optional(),
+  }),
+  z.object({
+    type: z.literal('typing'),
+    isTyping: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('next_guest'),
+  }),
+  z.object({
+    type: z.literal('close_room'),
+  }),
+  z.object({
+    type: z.literal('leave'),
+  }),
+  z.object({
+    type: z.literal('ping'),
+  }),
+])
+
+export type SecretClientEvent = z.infer<typeof SecretClientEventSchema>
+
+export const SecretServerEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('host_ready'),
+    code: z.string(),
+    activeGuest: z.boolean(),
+    queueLength: z.number().int().nonnegative(),
+  }),
+  z.object({
+    type: z.literal('guest_queued'),
+    position: z.number().int().positive(),
+    queueLength: z.number().int().positive(),
+    hostOnline: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('chat_started'),
+    role: z.enum(['host', 'guest']),
+    peerCountry: z.string().nullable().optional(),
+    queueLength: z.number().int().nonnegative(),
+  }),
+  z.object({
+    type: z.literal('queue_updated'),
+    queueLength: z.number().int().nonnegative(),
+    position: z.number().int().positive().optional(),
+  }),
+  z.object({
+    type: z.literal('msg'),
+    id: z.string(),
+    sender: z.enum(['self', 'peer']),
+    text: z.string(),
+    ts: z.number().int(),
+    clientMsgId: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('peer_typing'),
+    isTyping: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('chat_ended'),
+    reason: z.enum(['guest_left', 'host_next', 'host_closed', 'host_disconnected']),
+    queueLength: z.number().int().nonnegative(),
+  }),
+  z.object({
+    type: z.literal('room_closed'),
+    reason: z.string(),
+  }),
+  z.object({
+    type: z.literal('pong'),
+  }),
+  z.object({
+    type: z.literal('error'),
+    code: z.string(),
+    message: z.string(),
+  }),
+])
+
+export type SecretServerEvent = z.infer<typeof SecretServerEventSchema>
+
+// ============================================================================
+// P1: Stranger Wall (3-day ephemeral moderated messages)
+// ============================================================================
+
+export const CreateWallPostSchema = z.object({
+  nickname: z.string().trim().min(1).max(24),
+  content: z.string().trim().min(2).max(240),
+})
+
+export type CreateWallPostInput = z.infer<typeof CreateWallPostSchema>
+
+export const StrangerWallPostSchema = z.object({
+  id: z.string(),
+  initial: z.string(),
+  content: z.string(),
+  createdAt: z.number().int(),
+  expiresAt: z.number().int(),
+})
+
+export type StrangerWallPost = z.infer<typeof StrangerWallPostSchema>
+
