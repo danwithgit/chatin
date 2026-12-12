@@ -9,6 +9,7 @@ import {
   SkipForward,
   Square,
 } from 'lucide-react'
+import { KeepsakePanel } from '~/features/keepsake/KeepsakePanel'
 import { messages, type Locale } from '~/lib/i18n'
 import { useAnonymousChat } from './useAnonymousChat'
 
@@ -189,6 +190,16 @@ export function ChatStage({ locale }: { locale: Locale }) {
                 <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-center text-xs text-zinc-400">
                   {chat.notice}
                 </div>
+              )}
+
+              {chat.phase === 'ended' && chat.bubbles.length > 0 && (
+                <KeepsakePanel
+                  locale={locale}
+                  selfCountry={chat.selfCountry}
+                  peerCountry={chat.peerCountry}
+                  durationSec={chat.durationSec}
+                  messageCount={chat.bubbles.length}
+                />
               )}
 
               <div ref={bottomRef} />

@@ -4,6 +4,7 @@ import {
   RoomServerEventSchema,
   type ReportReason,
 } from '@chatin/protocol'
+import { recordCountryEncounter } from '~/features/world-map/storage'
 import { messages, type Locale } from '~/lib/i18n'
 
 export type ChatPhase =
@@ -32,15 +33,19 @@ export function useAnonymousChat(locale: Locale) {
   const [bubbles, setBubbles] = useState<ChatBubble[]>([])
   const [peerTyping, setPeerTyping] = useState(false)
   const [peerCountry, setPeerCountry] = useState<string | null>(null)
+  const [selfCountry, setSelfCountry] = useState<string | null>(null)
   const [regionRevealed, setRegionRevealed] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [cooldownSec, setCooldownSec] = useState(0)
+  const [durationSec, setDurationSec] = useState(0)
 
   const matchWsRef = useRef<WebSocket | null>(null)
   const roomWsRef = useRef<WebSocket | null>(null)
   const typingTimerRef = useRef<number | null>(null)
   const lastTypingSentAtRef = useRef<number>(0)
   const isTypingActiveRef = useRef<boolean>(false)
+  const chatStartedAtRef = useRef<number | null>(null)
+  const mapRecordedRef = useRef<boolean>(false)
   const localeRef = useRef<Locale>(locale)
   localeRef.current = locale
 
@@ -87,6 +92,9 @@ export function useAnonymousChat(locale: Locale) {
     setPeerCountry(null)
     setRegionRevealed(false)
     setNotice(null)
+    setDurationSec(0)
+    chatStartedAtRef.current = null
+    mapRecordedRef.current = false
 
     const ws = new WebSocket(
       `${getWsOrigin()}/ws/room/${encodeURIComponent(roomId)}?token=${encodeURIComponent(roomToken)}`,
@@ -109,19 +117,31 @@ export function useAnonymousChat(locale: Locale) {
         case 'room_ready':
           // Wait until both participants are connected before entering chatting phase
           if (event.peerConnected) {
+            chatStartedAtRef.current = Date.now()
             setPhase('chatting')
           }
           break
         case 'peer_joined':
+          if (chatStartedAtRef.current === null) {
+            chatStartedAtRef.current = Date.now()
+          }
           setPhase('chatting')
           if (event.regionVisible) {
             setRegionRevealed(true)
             setPeerCountry(event.country ?? null)
+            if (event.country && !mapRecordedRef.current) {
+              mapRecordedRef.current = true
+              recordCountryEncounter(event.country)
+            }
           }
           break
         case 'region_revealed':
           setRegionRevealed(true)
           setPeerCountry(event.country)
+          if (event.country && !mapRecordedRef.current) {
+            mapRecordedRef.current = true
+            recordCountryEncounter(event.country)
+          }
           break
         case 'msg':
           setPeerTyping(false)
@@ -140,11 +160,17 @@ export function useAnonymousChat(locale: Locale) {
           break
         case 'peer_left':
           setPeerTyping(false)
+          if (chatStartedAtRef.current) {
+            setDurationSec(Math.max(1, Math.round((Date.now() - chatStartedAtRef.current) / 1000)))
+          }
           setPhase('ended')
           setNotice(event.reason === 'reported' ? t.roomClosed : t.peerLeft)
           break
         case 'reported_ack':
           setPeerTyping(false)
+          if (chatStartedAtRef.current) {
+            setDurationSec(Math.max(1, Math.round((Date.now() - chatStartedAtRef.current) / 1000)))
+          }
           setPhase('ended')
           setNotice(t.reportedDone)
           break
@@ -177,7 +203,13 @@ export function useAnonymousChat(locale: Locale) {
 
     // Ensure signed HttpOnly anonymous session cookie exists before WS upgrade
     try {
-      await fetch('/api/session', { credentials: 'same-origin' })
+      const res = await fetch('/api/session', { credentials: 'same-origin' })
+      if (res.ok) {
+        const data = (await res.json()) as { country?: string }
+        if (data.country && data.country !== 'XX') {
+          setSelfCountry(data.country)
+        }
+      }
     } catch {
       // proceed even if bootstrap request fails transiently
     }
@@ -312,9 +344,11 @@ export function useAnonymousChat(locale: Locale) {
     bubbles,
     peerTyping,
     peerCountry,
+    selfCountry,
     regionRevealed,
     notice,
     cooldownSec,
+    durationSec,
     startMatching,
     sendMessage,
     notifyTyping,
