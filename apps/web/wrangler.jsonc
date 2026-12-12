@@ -12,8 +12,16 @@
     "FEATURE_SECRET_ROOM": "true",
     "FEATURE_STRANGER_WALL": "true",
     "FEATURE_AUTO_TRANSLATE": "false",
-    "FEATURE_MISSED_CONNECTIONS": "false"
+    "FEATURE_MISSED_CONNECTIONS": "false",
+    "MODERATION_PROVIDER": "local"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chatin-db",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
@@ -23,6 +31,10 @@
       {
         "name": "CHAT_ROOM",
         "class_name": "ChatRoomDO"
+      },
+      {
+        "name": "SECRET_ROOM",
+        "class_name": "SecretRoomDO"
       }
     ]
   },
@@ -30,6 +42,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["MatchQueueDO", "ChatRoomDO"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["SecretRoomDO"]
     }
   ]
 }

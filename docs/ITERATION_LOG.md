@@ -34,8 +34,12 @@ npm run dev
 
 ### 部署到 Cloudflare Workers
 ```bash
-# 首次部署先设置线上加密密钥（绝不要写进 wrangler.jsonc）
+# 首次部署先创建 D1 数据库并把返回的 database_id 填入 apps/web/wrangler.jsonc
 cd apps/web
+npx wrangler d1 create chatin-db
+npx wrangler d1 execute chatin-db --remote --file=../../packages/db/migrations/0001_init.sql
+
+# 设置线上加密密钥（绝不要写进 wrangler.jsonc）
 npx wrangler secret put IP_HASH_SALT
 npx wrangler secret put TOKEN_SIGNING_SECRET
 
@@ -97,13 +101,45 @@ npm run deploy
 
 ---
 
+### Iteration 1 — P1 社媒传播钩子与冷启动模块（2026-12-12）
+
+**状态**：✅ 已完成并通过类型检查、13 项单元测试、生产构建、Wrangler 校验与全量真机 `workerd` E2E 实测
+
+#### 已交付模块与文件
+- **F-09 World Map（世界地图 `/map`）**：
+  - `apps/web/src/features/world-map/`（`countries.ts`、`storage.ts`、`projection.ts`、`exportMapPng.ts`、`WorldMapView.tsx`）+ `apps/web/src/routes/map.tsx`
+  - 使用 Natural Earth 110m 矢量地理数据（177 国 + 新加坡/香港/澳门等小地区发光点），聊天触发 `region_revealed` 或私密房 `chat_started` 时自动点亮并存于本地 `localStorage`。
+  - 纯浏览器 Canvas 导出 1600×980 Light/Dark 战绩 PNG 卡片（内置 `qrcode` 真实可扫二维码）；支持 JSON 本地备份导出与合并导入。
+- **F-10 Keepsake Ticket（登机牌纪念票）**：
+  - `apps/web/src/features/keepsake/`（`renderKeepsakePng.ts`、`KeepsakePanel.tsx`）并集成至 `ChatStage.tsx`
+  - 聊完自动提供 Light/Dark 双风格复古登机牌 PNG 本地渲染（航线、时长、消息数、日期、可选金句，零服务端上传）。
+- **F-11 Secret Rooms（私密排队房 `/secret` 与 `/r/$code`）**：
+  - 核心纯逻辑：`packages/core/src/secret-room.ts`（`SecretQueueEngine` + `generateSecretRoomCode`）
+  - 独立 DO：`apps/web/src/durable-objects/secret-room.ts`（`SecretRoomDO`，1 私密房 = 1 独立 DO，支持 Hibernation 排队重水合、房主 60 秒断线重连宽限、FIFO 实时排位广播、`next_guest` 无缝顺位、滑窗频控与外链拦截、`close_room` 墓碑防重入）
+  - 前端与路由：`apps/web/src/features/secret-room/`、`apps/web/src/routes/secret.tsx`、`apps/web/src/routes/r.$code.tsx`
+- **F-12 Stranger Wall（陌生人留言墙 `/wall`）**：
+  - 可插拔审核插件：`packages/plugins/moderation/`（`@chatin/plugin-moderation`，内置 `LocalModerationProvider` 外链/零宽字符/联系方式/违规词拦截 + 可选 `OpenAIModerationProvider`）
+  - D1 存储与迁移：`packages/db/migrations/0001_init.sql`、`apps/web/src/lib/wall-store.ts`（3 天自动过期、30 秒/IP 发帖冷却、本地自动建表）、`apps/web/src/routes/wall.tsx`
+
+#### 验证结果
+- `npm run typecheck`：0 errors
+- `npm test`：13 / 13 单元测试通过（`packages/core` 11 项 + `@chatin/plugin-moderation` 2 项）
+- `npm run build` & `wrangler deploy --dry-run`：3 个 DO（`MatchQueueDO` / `ChatRoomDO` / `SecretRoomDO`）与 D1（`chatin-db`）绑定校验通过
+- 本地 `vite dev`（`workerd`）P1 端到端实测：
+  - 7 个 SSR 路由（`/`, `/map`, `/secret`, `/wall`, `/r/abcd1234`, `/rules`, `/privacy`）全部返回 `200`
+  - Stranger Wall 实测：外链拦截至 `422`、合法发帖 `201`（昵称首字母脱敏并入 D1）、列表可读、同 IP 连续发帖触发 `429`
+  - Secret Room 实测：创建房间 `201` → 房主连入 → 访客 1 直连开聊 → 访客 2 排队 `position: 1` → 互发消息 → 房主 `next_guest` 自动晋升访客 2 → `close_room` 后新连接返回 `410`
+
+---
+
 ## 3. 后续开发路线图（可直接按阶段接手）
 
-### Iteration 1 — P1 社媒传播钩子与冷启动利器（下一优先）
-- [ ] **F-09 World Map（世界地图 `/map`）**：聊天触发 `region_revealed` 时写入 `localStorage`；新增 `/map` 路由渲染点亮地图，支持 Light/Dark 导出带二维码 PNG 卡片 + JSON 本地备份导入/导出。
-- [ ] **F-10 Keepsake Ticket（登机牌纪念票）**：聊天结束后前端 Canvas 纯本地生成 PNG 纪念票（时长、消息数、国家航线、可选金句），零服务端上传。
-- [ ] **F-11 Secret Rooms（私密排队房 `/r/$code`）**：新增 `SecretRoomDO`（1 房主 + 有序访客排队队列 + 实时排位推送），用于社媒发链接破冰冷启动。
-- [ ] **F-12 Stranger Wall（陌生人留言墙 `/wall`）**：接入 Cloudflare D1 绑定 + Drizzle migrations，支持 3 天自动过期留言与可插拔内容审核（`packages/plugins/moderation`）。
+### Iteration 1 — P1 社媒传播钩子与冷启动利器（✅ 已完成核心项）
+- [x] **F-09 World Map（世界地图 `/map`）**：本地自动点亮 + Light/Dark 二维码 PNG 导出 + JSON 本地备份导入/导出。
+- [x] **F-10 Keepsake Ticket（登机牌纪念票）**：聊天结束纯前端 Canvas 本地生成 PNG 登机牌。
+- [x] **F-11 Secret Rooms（私密排队房 `/secret` & `/r/$code`）**：独立 `SecretRoomDO` + FIFO 排队 + 实时排位推送 + 房主切人与关闭。
+- [x] **F-12 Stranger Wall（陌生人留言墙 `/wall`）**：接入 D1 + `@chatin/plugin-moderation` 审核插件 + 3 天自动过期。
+- [ ] **F-13 可选话题破冰 / 兴趣标签（可选增强）**：开场冷场一键破冰问题 + 软匹配标签（5 秒未命中自动降级全局池）。
 
 ### Iteration 2 — P2 痛点微付费与风控持久化（有自然流量后开启）
 - [ ] **D1 持久化封禁与通票表**：在 `wrangler.jsonc` 绑定真实 D1 数据库，将 `bans` 从内存升级到全局 D1（跨分片共享 2h/24h 封禁），实现 `passes` 表的 CRUD 与迁移脚本。

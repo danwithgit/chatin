@@ -47,9 +47,18 @@ function RootLayout() {
                 <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
                 {t.brand}
               </Link>
-              <nav className="flex items-center gap-5 text-xs text-zinc-400">
+              <nav className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
                 <Link to="/" className="hover:text-zinc-100">
                   {t.navChat}
+                </Link>
+                <Link to="/map" className="hover:text-zinc-100">
+                  {t.navMap}
+                </Link>
+                <Link to="/secret" className="hover:text-zinc-100">
+                  {t.navSecret}
+                </Link>
+                <Link to="/wall" className="hover:text-zinc-100">
+                  {t.navWall}
                 </Link>
                 <Link to="/rules" className="hover:text-zinc-100">
                   {t.navRules}
