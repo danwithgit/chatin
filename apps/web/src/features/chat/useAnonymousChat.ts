@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   MatchServerEventSchema,
   RoomServerEventSchema,
+  type ActivePassSummary,
+  type PublicFeatureFlags,
   type ReportReason,
 } from '@chatin/protocol'
 import { recordCountryEncounter } from '~/features/world-map/storage'
 import { messages, type Locale } from '~/lib/i18n'
+import type { ChatPreferences } from './preferences'
 
 export type ChatPhase =
   | 'idle'
@@ -28,7 +31,17 @@ function getWsOrigin(): string {
 
 const TYPING_THROTTLE_MS = 1500
 
-export function useAnonymousChat(locale: Locale) {
+const DEFAULT_FLAGS: PublicFeatureFlags = {
+  enableBilling: false,
+  worldMap: true,
+  keepsake: true,
+  secretRoom: true,
+  strangerWall: true,
+  autoTranslate: true,
+  missedConnections: true,
+}
+
+export function useAnonymousChat(locale: Locale, prefs: ChatPreferences) {
   const [phase, setPhase] = useState<ChatPhase>('idle')
   const [bubbles, setBubbles] = useState<ChatBubble[]>([])
   const [peerTyping, setPeerTyping] = useState(false)
@@ -38,6 +51,8 @@ export function useAnonymousChat(locale: Locale) {
   const [notice, setNotice] = useState<string | null>(null)
   const [cooldownSec, setCooldownSec] = useState(0)
   const [durationSec, setDurationSec] = useState(0)
+  const [features, setFeatures] = useState<PublicFeatureFlags>(DEFAULT_FLAGS)
+  const [activePasses, setActivePasses] = useState<ActivePassSummary[]>([])
 
   const matchWsRef = useRef<WebSocket | null>(null)
   const roomWsRef = useRef<WebSocket | null>(null)
@@ -47,7 +62,48 @@ export function useAnonymousChat(locale: Locale) {
   const chatStartedAtRef = useRef<number | null>(null)
   const mapRecordedRef = useRef<boolean>(false)
   const localeRef = useRef<Locale>(locale)
+  const prefsRef = useRef<ChatPreferences>(prefs)
   localeRef.current = locale
+  prefsRef.current = prefs
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const res = await fetch('/api/session', { credentials: 'same-origin' })
+      if (!res.ok) return
+      const data = (await res.json()) as {
+        country?: string
+        features?: PublicFeatureFlags
+        activePasses?: ActivePassSummary[]
+      }
+      if (data.country && data.country !== 'XX') setSelfCountry(data.country)
+      if (data.features) setFeatures(data.features)
+      if (Array.isArray(data.activePasses)) setActivePasses(data.activePasses)
+    } catch {
+      // ignore transient network errors
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshSession()
+    // Confirm Stripe pass checkout return if ?pass_session= is present
+    const params = new URLSearchParams(window.location.search)
+    const passSession = params.get('pass_session')
+    if (passSession) {
+      fetch(`/api/passes/confirm?session_id=${encodeURIComponent(passSession)}`, {
+        credentials: 'same-origin',
+      })
+        .then((r) =>
+          r.ok ? (r.json() as Promise<{ recoveryCode?: string | null }>) : null,
+        )
+        .then((data) => {
+          if (data?.recoveryCode) {
+            setNotice(`24h Pass active! Recovery code: ${data.recoveryCode}`)
+          }
+          void refreshSession()
+        })
+        .catch(() => {})
+    }
+  }, [refreshSession])
 
   const closeSockets = useCallback(() => {
     if (typingTimerRef.current) {
@@ -202,23 +258,22 @@ export function useAnonymousChat(locale: Locale) {
     setPhase('matching')
 
     // Ensure signed HttpOnly anonymous session cookie exists before WS upgrade
-    try {
-      const res = await fetch('/api/session', { credentials: 'same-origin' })
-      if (res.ok) {
-        const data = (await res.json()) as { country?: string }
-        if (data.country && data.country !== 'XX') {
-          setSelfCountry(data.country)
-        }
-      }
-    } catch {
-      // proceed even if bootstrap request fails transiently
-    }
+    await refreshSession()
 
     const ws = new WebSocket(`${getWsOrigin()}/ws/match`)
     matchWsRef.current = ws
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: 'join_queue', lang: localeRef.current }))
+      const p = prefsRef.current
+      ws.send(
+        JSON.stringify({
+          type: 'join_queue',
+          lang: p.chatLang || localeRef.current,
+          hideIp: p.hideIp,
+          excludedCountries: p.excludedCountries,
+          autoTranslate: p.autoTranslate,
+        }),
+      )
     }
 
     ws.onmessage = (evt) => {
@@ -250,7 +305,7 @@ export function useAnonymousChat(locale: Locale) {
       setNotice(messages[localeRef.current].connFailed)
       setPhase('idle')
     }
-  }, [closeSockets, connectRoom])
+  }, [closeSockets, connectRoom, refreshSession])
 
   const sendMessage = useCallback((text: string) => {
     const ws = roomWsRef.current
@@ -349,6 +404,9 @@ export function useAnonymousChat(locale: Locale) {
     notice,
     cooldownSec,
     durationSec,
+    features,
+    activePasses,
+    refreshSession,
     startMatching,
     sendMessage,
     notifyTyping,

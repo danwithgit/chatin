@@ -7,19 +7,41 @@ import {
   Lock,
   Send,
   SkipForward,
+  Sparkles,
   Square,
 } from 'lucide-react'
 import { KeepsakePanel } from '~/features/keepsake/KeepsakePanel'
 import { messages, type Locale } from '~/lib/i18n'
+import { ChatSettingsDrawer } from './ChatSettingsDrawer'
+import {
+  DEFAULT_CHAT_PREFS,
+  loadChatPreferences,
+  pickRandomIcebreaker,
+  saveChatPreferences,
+  type ChatPreferences,
+} from './preferences'
 import { useAnonymousChat } from './useAnonymousChat'
 
 export function ChatStage({ locale }: { locale: Locale }) {
   const t = messages[locale]
   const [consent, setConsent] = useState(false)
   const [draft, setDraft] = useState('')
+  const [prefs, setPrefs] = useState<ChatPreferences>(() => ({
+    ...DEFAULT_CHAT_PREFS,
+    chatLang: locale,
+  }))
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
-  const chat = useAnonymousChat(locale)
+  useEffect(() => {
+    setPrefs(loadChatPreferences(locale))
+  }, [locale])
+
+  const updatePrefs = (next: ChatPreferences) => {
+    setPrefs(next)
+    saveChatPreferences(next)
+  }
+
+  const chat = useAnonymousChat(locale, prefs)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -139,6 +161,15 @@ export function ChatStage({ locale }: { locale: Locale }) {
               <Lock className="h-3.5 w-3.5" />
               {t.textOnlyBadge}
             </p>
+
+            <ChatSettingsDrawer
+              locale={locale}
+              prefs={prefs}
+              onChangePrefs={updatePrefs}
+              features={chat.features}
+              activePasses={chat.activePasses}
+              onPassesUpdated={chat.refreshSession}
+            />
           </div>
         )}
 
@@ -209,6 +240,15 @@ export function ChatStage({ locale }: { locale: Locale }) {
               onSubmit={handleSend}
               className="flex items-center gap-2 border-t border-zinc-800 p-3"
             >
+              <button
+                type="button"
+                disabled={chat.phase !== 'chatting'}
+                title={locale === 'zh' ? '随机破冰话题' : 'Random icebreaker'}
+                onClick={() => setDraft((prev) => pickRandomIcebreaker(locale, prev))}
+                className="inline-flex items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 text-indigo-400 transition hover:bg-zinc-900 disabled:opacity-40"
+              >
+                <Sparkles className="h-4 w-4" />
+              </button>
               <input
                 type="text"
                 value={draft}
