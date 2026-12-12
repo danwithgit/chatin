@@ -14,6 +14,7 @@ export const MatchClientEventSchema = z.discriminatedUnion('type', [
     lang: LanguageCodeSchema.optional(),
     excludedCountries: z.array(CountryCodeSchema).max(50).optional(),
     hideIp: z.boolean().optional(),
+    autoTranslate: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('leave_queue'),
@@ -262,4 +263,74 @@ export const StrangerWallPostSchema = z.object({
 })
 
 export type StrangerWallPost = z.infer<typeof StrangerWallPostSchema>
+
+// ============================================================================
+// P2: Anonymous 24h Passes & Missed Connections
+// ============================================================================
+
+export const PassFeatureSchema = z.enum([
+  'translate',
+  'exclude_countries',
+  'hide_ip',
+])
+
+export type PassFeature = z.infer<typeof PassFeatureSchema>
+
+export const ActivePassSummarySchema = z.object({
+  id: z.string(),
+  feature: PassFeatureSchema,
+  expiresAt: z.number().int(),
+  quotaUsed: z.number().int().nonnegative(),
+  quotaLimit: z.number().int().positive(),
+})
+
+export type ActivePassSummary = z.infer<typeof ActivePassSummarySchema>
+
+export const RecoverPassSchema = z.object({
+  recoveryCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^PASS-[A-Z0-9]{4}-[A-Z0-9]{4}$/, 'Format must be PASS-XXXX-XXXX'),
+})
+
+export const CreateMissedPostSchema = z.object({
+  title: z.string().trim().min(3).max(80),
+  content: z.string().trim().min(10).max(500),
+  countryFrom: z.string().trim().max(4).optional(),
+  countryTo: z.string().trim().max(4).optional(),
+})
+
+export type CreateMissedPostInput = z.infer<typeof CreateMissedPostSchema>
+
+export const MissedPostPublicSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  content: z.string(),
+  countryFrom: z.string().nullable(),
+  countryTo: z.string().nullable(),
+  status: z.enum(['open', 'found']),
+  boostCount: z.number().int().nonnegative(),
+  createdAt: z.number().int(),
+})
+
+export type MissedPostPublic = z.infer<typeof MissedPostPublicSchema>
+
+export const CreateMissedReplySchema = z.object({
+  content: z.string().trim().min(2).max(400),
+})
+
+export const MissedReplySchema = z.object({
+  id: z.string(),
+  postId: z.string(),
+  content: z.string(),
+  createdAt: z.number().int(),
+})
+
+export type MissedReply = z.infer<typeof MissedReplySchema>
+
+export const AuthorSecretSchema = z.object({
+  authorSecret: z.string().trim().min(16).max(128),
+})
+
 

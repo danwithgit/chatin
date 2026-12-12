@@ -6,6 +6,8 @@ export interface QueueTicket {
   hideIp: boolean
   excludedCountries: string[]
   lang: string
+  autoTranslate?: boolean
+  translatePassId?: string | null
   recentPeers: string[]
   joinedAt: number
 }

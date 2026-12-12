@@ -12,7 +12,9 @@
   "dependencies": {
     "@chatin/core": "*",
     "@chatin/db": "*",
+    "@chatin/plugin-billing-stripe": "*",
     "@chatin/plugin-moderation": "*",
+    "@chatin/plugin-translate": "*",
     "@chatin/protocol": "*",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",

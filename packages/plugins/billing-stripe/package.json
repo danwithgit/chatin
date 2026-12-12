@@ -1,0 +1,12 @@
+{
+  "name": "@chatin/plugin-billing-stripe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@chatin/core": "*"
+  }
+}
