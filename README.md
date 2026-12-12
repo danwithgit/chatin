@@ -94,6 +94,7 @@ npm run deploy
 
 - Product Requirements: [`docs/PRD.md`](./docs/PRD.md)
 - Technical Architecture & Scaling Plan: [`docs/TECH_DESIGN.md`](./docs/TECH_DESIGN.md)
+- Development Setup & QA Testing Guide: [`docs/DEV_AND_TESTING.md`](./docs/DEV_AND_TESTING.md)
 - Development Iteration Log & Handoff Guide: [`docs/ITERATION_LOG.md`](./docs/ITERATION_LOG.md)
 - Contributing Guide: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - Security Policy: [`SECURITY.md`](./SECURITY.md)

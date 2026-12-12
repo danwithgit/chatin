@@ -1,6 +1,6 @@
 # ChatIn 开发迭代记录与跨机器续接指南（Iteration Log）
 
-> 本文件用于记录每个阶段的架构决策、已完成项、验证结果与下一步开发清单。无论换哪台机器或让新的 AI 助手接手，先阅读本文件 + `docs/PRD.md` + `docs/TECH_DESIGN.md` 即可无缝继续迭代。
+> 本文件用于记录每个阶段的架构决策、已完成项、验证结果与下一步开发清单。无论换哪台机器或让新的 AI 助手接手，先阅读本文件 + `docs/DEV_AND_TESTING.md` + `docs/PRD.md` + `docs/TECH_DESIGN.md` 即可无缝继续迭代与测试。
 
 ---
 
