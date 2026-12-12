@@ -1,0 +1,21 @@
+{
+  "name": "chatin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace @chatin/web run dev",
+    "build": "npm --workspace @chatin/web run build",
+    "deploy": "npm --workspace @chatin/web run deploy",
+    "test": "vitest run",
+    "typecheck": "npm --workspace @chatin/web run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.2.4"
+  }
+}
