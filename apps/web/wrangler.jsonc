@@ -1,0 +1,35 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "chatin",
+  "compatibility_date": "2026-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/server.ts",
+  "vars": {
+    "MATCH_SHARDS": "1",
+    "ENABLE_BILLING": "false",
+    "FEATURE_WORLD_MAP": "true",
+    "FEATURE_KEEPSAKE": "true",
+    "FEATURE_SECRET_ROOM": "true",
+    "FEATURE_STRANGER_WALL": "true",
+    "FEATURE_AUTO_TRANSLATE": "false",
+    "FEATURE_MISSED_CONNECTIONS": "false"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MATCH_QUEUE",
+        "class_name": "MatchQueueDO"
+      },
+      {
+        "name": "CHAT_ROOM",
+        "class_name": "ChatRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["MatchQueueDO", "ChatRoomDO"]
+    }
+  ]
+}
