@@ -10,7 +10,13 @@ import {
   verifyToken,
   type RoomRevealState,
 } from '@chatin/core'
+import {
+  MAX_TRANSLATED_PER_ROOM,
+  createTranslationProvider,
+  normalizeLangCode,
+} from '@chatin/plugin-translate'
 import { RoomClientEventSchema, type RoomServerEvent } from '@chatin/protocol'
+import { consumeTranslatePassQuota } from '../lib/d1-store'
 import type {
   AbuseFeedbackPayload,
   CloudflareEnv,
@@ -23,6 +29,9 @@ interface ParticipantAttachment {
   ipHash: string
   country: string | null
   hideIp: boolean
+  lang: string
+  autoTranslate: boolean
+  translatePassId: string | null
   shard: number
   joinedAt: number
   msgTimestamps: number[]
@@ -34,6 +43,7 @@ interface StoredRoomMeta extends RoomRevealState {
   createdAt: number
   aOpenerHash: string | null
   bOpenerHash: string | null
+  translatedCount: number
   feedbackSent: boolean
 }
 
@@ -95,6 +105,9 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
       ipHash: verified.ipHash,
       country: verified.country,
       hideIp: verified.hideIp,
+      lang: verified.lang || 'en',
+      autoTranslate: Boolean(verified.autoTranslate),
+      translatePassId: verified.translatePassId ?? null,
       shard: verified.shard,
       joinedAt: nowMs,
       msgTimestamps: [],
@@ -107,7 +120,6 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
     const peerConnected = Boolean(peer)
 
     if (!peerConnected) {
-      // First participant joined: schedule join timeout so nobody hangs forever
       await this.saveMeta(meta)
       await this.ctx.storage.setAlarm(nowMs + JOIN_TIMEOUT_MS)
     }
@@ -151,12 +163,10 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
     const nowMs = Date.now()
 
     if (meta.closed) {
-      // Clean up tombstone storage after all 60s room tokens have expired
       await this.ctx.storage.deleteAll()
       return
     }
 
-    // Second participant never arrived in time -> release waiting user cleanly
     if (meta.bothConnectedAt === null) {
       for (const ws of this.ctx.getWebSockets()) {
         this.send(ws, { type: 'peer_left', reason: 'disconnected' })
@@ -265,9 +275,47 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
         return
       }
 
-      const id = crypto.randomUUID()
+      // Pre-delivery two-way Auto-Translate when enabled by either side
+      const peerAtt = peer.deserializeAttachment() as ParticipantAttachment | null
+      let translatedForPeer: string | undefined
 
-      // Echo confirmed message to sender and relay live to peer (zero DB persistence)
+      const shouldTranslate =
+        (att.autoTranslate || Boolean(peerAtt?.autoTranslate)) &&
+        peerAtt &&
+        normalizeLangCode(att.lang) !== normalizeLangCode(peerAtt.lang) &&
+        meta.translatedCount < MAX_TRANSLATED_PER_ROOM
+
+      if (shouldTranslate && peerAtt) {
+        const passId = att.translatePassId ?? peerAtt.translatePassId
+        const quotaOk = passId
+          ? await consumeTranslatePassQuota(this.env.DB, passId, nowMs)
+          : true
+
+        if (quotaOk) {
+          const translator = createTranslationProvider({
+            provider: this.env.TRANSLATE_PROVIDER,
+            openaiApiKey: this.env.OPENAI_API_KEY,
+            openaiModel: this.env.OPENAI_TRANSLATE_MODEL,
+            workersAi: this.env.AI,
+          })
+          const tr = await translator.translate({
+            text: check.sanitized,
+            sourceLang: att.lang,
+            targetLang: peerAtt.lang,
+          })
+          if (tr.didTranslate) {
+            translatedForPeer = tr.translatedText
+          }
+        }
+      }
+
+      const id = crypto.randomUUID()
+      const openerHash =
+        !isExemptGreeting(check.sanitized)
+          ? await sha256Hex(check.sanitized.toLowerCase())
+          : null
+
+      // Echo confirmed message to sender and deliver directly translated to peer
       this.send(ws, {
         type: 'msg',
         id,
@@ -282,26 +330,33 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
         id,
         sender: 'peer',
         text: check.sanitized,
+        translatedText: translatedForPeer,
         ts: nowMs,
       })
 
-      // Record one-way hash of first non-greeting opener in ephemeral room meta
+      // Reload meta AFTER external awaits (D1 / translation / crypto) so no external await
+      // interleaves between storage.get and storage.put (prevents concurrent count clobbering)
+      const freshMeta = await this.loadMeta()
+      if (freshMeta.closed) return
+      if (translatedForPeer) {
+        freshMeta.translatedCount += 1
+      }
       if (att.role === 'a') {
-        if (meta.aSentCount === 0 && !isExemptGreeting(check.sanitized)) {
-          meta.aOpenerHash = await sha256Hex(check.sanitized.toLowerCase())
+        if (freshMeta.aSentCount === 0 && openerHash) {
+          freshMeta.aOpenerHash = openerHash
         }
-        meta.aSentCount += 1
+        freshMeta.aSentCount += 1
       } else {
-        if (meta.bSentCount === 0 && !isExemptGreeting(check.sanitized)) {
-          meta.bOpenerHash = await sha256Hex(check.sanitized.toLowerCase())
+        if (freshMeta.bSentCount === 0 && openerHash) {
+          freshMeta.bOpenerHash = openerHash
         }
-        meta.bSentCount += 1
+        freshMeta.bSentCount += 1
       }
 
-      if (shouldRevealRegion(meta, nowMs)) {
-        await this.revealRegionsToBoth(meta)
+      if (shouldRevealRegion(freshMeta, nowMs)) {
+        await this.revealRegionsToBoth(freshMeta)
       } else {
-        await this.saveMeta(meta)
+        await this.saveMeta(freshMeta)
       }
     }
   }
@@ -448,7 +503,6 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
       }
     }
 
-    // Keep closed tombstone for 70s (> 60s roomToken TTL), then wipe storage
     await this.ctx.storage.setAlarm(Date.now() + TOMBSTONE_CLEANUP_MS)
   }
 
@@ -464,6 +518,7 @@ export class ChatRoomDO extends DurableObject<CloudflareEnv> {
         createdAt: Date.now(),
         aOpenerHash: null,
         bOpenerHash: null,
+        translatedCount: 0,
         feedbackSent: false,
       }
     )

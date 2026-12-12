@@ -15,6 +15,7 @@ import {
   MatchClientEventSchema,
   type MatchServerEvent,
 } from '@chatin/protocol'
+import { getActiveIpBan, upsertIpBan } from '../lib/d1-store'
 import type {
   AbuseFeedbackPayload,
   CloudflareEnv,
@@ -27,7 +28,10 @@ interface MatchSocketAttachment {
   ipHash: string
   country: string | null
   shard: number
-  allowPaidFilters: boolean
+  canExcludeCountries: boolean
+  canHideIp: boolean
+  canTranslate: boolean
+  translatePassId: string | null
   isLocalDev: boolean
   queued: boolean
   ticket?: QueueTicket
@@ -75,7 +79,7 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
       request.headers.get('x-chatin-internal') === '1'
     ) {
       const body = (await request.json()) as AbuseFeedbackPayload
-      this.applyAbuseFeedback(body)
+      await this.applyAbuseFeedback(body)
       return new Response('ok')
     }
 
@@ -88,7 +92,10 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
     const countryHeader = request.headers.get('x-chatin-country')
     const country = countryHeader && countryHeader !== 'XX' ? countryHeader : null
     const shard = Number.parseInt(request.headers.get('x-chatin-shard') ?? '0', 10) || 0
-    const allowPaidFilters = request.headers.get('x-chatin-allow-paid-filters') === 'true'
+    const canExcludeCountries = request.headers.get('x-chatin-can-exclude') === 'true'
+    const canHideIp = request.headers.get('x-chatin-can-hide-ip') === 'true'
+    const canTranslate = request.headers.get('x-chatin-can-translate') === 'true'
+    const translatePassId = request.headers.get('x-chatin-translate-pass-id') || null
     const isLocalDev = request.headers.get('x-chatin-local-dev') === 'true'
 
     const pair = new WebSocketPair()
@@ -101,7 +108,10 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
       ipHash,
       country,
       shard,
-      allowPaidFilters,
+      canExcludeCountries,
+      canHideIp,
+      canTranslate,
+      translatePassId,
       isLocalDev,
       queued: false,
     }
@@ -152,13 +162,22 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
     if (event.type === 'join_queue') {
       const nowMs = Date.now()
 
-      // 1. Check active community-triggered temporary ban by IP hash
-      const ban = this.bansByIp.get(att.ipHash)
-      if (ban && ban.bannedUntilMs > nowMs) {
+      // 1. Check global D1 ban + shard-local ban by IP hash
+      const localBan = this.bansByIp.get(att.ipHash)
+      if (localBan && localBan.bannedUntilMs > nowMs) {
         this.send(ws, {
           type: 'banned',
-          retryAfterSec: Math.ceil((ban.bannedUntilMs - nowMs) / 1000),
+          retryAfterSec: Math.ceil((localBan.bannedUntilMs - nowMs) / 1000),
           reason: 'Temporarily restricted due to multiple community reports.',
+        })
+        return
+      }
+      const globalBan = await getActiveIpBan(this.env.DB, att.ipHash, nowMs)
+      if (globalBan) {
+        this.send(ws, {
+          type: 'banned',
+          retryAfterSec: Math.max(1, Math.ceil((globalBan.expiresAt - nowMs) / 1000)),
+          reason: globalBan.reason,
         })
         return
       }
@@ -178,11 +197,12 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
       // Prune expired queue entries
       this.engine.pruneExpired(5 * 60 * 1000, nowMs)
 
-      // Enforce billing gate on paid matchmaking filters
-      const hideIp = att.allowPaidFilters ? Boolean(event.hideIp) : false
-      const excludedCountries = att.allowPaidFilters
+      // Enforce per-feature pass entitlements server-side
+      const hideIp = att.canHideIp ? Boolean(event.hideIp) : false
+      const excludedCountries = att.canExcludeCountries
         ? (event.excludedCountries ?? [])
         : []
+      const autoTranslate = att.canTranslate ? Boolean(event.autoTranslate) : false
 
       const ticket: QueueTicket = {
         ticketId: att.ticketId,
@@ -192,6 +212,8 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
         hideIp,
         excludedCountries,
         lang: event.lang ?? 'en',
+        autoTranslate,
+        translatePassId: autoTranslate ? att.translatePassId : null,
         recentPeers: this.recentPeersBySid.get(att.sidHash) ?? [],
         joinedAt: nowMs,
       }
@@ -211,7 +233,6 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
 
       const { a, b, wsA, wsB } = match
 
-      // Mark sockets as dequeued immediately before async signing
       const attA = wsA.deserializeAttachment() as MatchSocketAttachment | null
       if (attA) {
         attA.queued = false
@@ -239,6 +260,9 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
             ipHash: a.ipHash,
             country: a.hideIp ? null : a.country,
             hideIp: a.hideIp,
+            lang: a.lang,
+            autoTranslate: Boolean(a.autoTranslate),
+            translatePassId: a.translatePassId ?? null,
             shard: att.shard,
           },
           60,
@@ -253,6 +277,9 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
             ipHash: b.ipHash,
             country: b.hideIp ? null : b.country,
             hideIp: b.hideIp,
+            lang: b.lang,
+            autoTranslate: Boolean(b.autoTranslate),
+            translatePassId: b.translatePassId ?? null,
             shard: att.shard,
           },
           60,
@@ -288,7 +315,6 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
     incoming: QueueTicket,
     nowMs: number,
   ): { a: QueueTicket; b: QueueTicket; wsA: WebSocket; wsB: WebSocket } | null {
-    // Retry if popped candidate socket disconnected silently before pairing
     for (let attempt = 0; attempt < 5; attempt++) {
       const match = this.engine.enqueue(incoming, nowMs)
       if (!match) return null
@@ -300,11 +326,9 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
         return { a: match.a, b: match.b, wsA, wsB }
       }
       if (!wsB) {
-        // Incoming socket already dropped; restore waiting candidate
         if (wsA) this.engine.enqueue(match.a, nowMs)
         return null
       }
-      // Candidate wsA was stale; loop to try next candidate for incoming ticket
     }
     return null
   }
@@ -315,7 +339,7 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
     return ws
   }
 
-  private applyAbuseFeedback(fb: AbuseFeedbackPayload): void {
+  private async applyAbuseFeedback(fb: AbuseFeedbackPayload): Promise<void> {
     const nowMs = Date.now()
 
     if (fb.peerSidHash) {
@@ -357,6 +381,13 @@ export class MatchQueueDO extends DurableObject<CloudflareEnv> {
         rec.offenses += 1
         rec.bannedUntilMs = nowMs + banSec * 1000
         rec.reporters = []
+        await upsertIpBan(this.env.DB, {
+          ipHash: fb.ipHash,
+          sidHash: fb.sidHash,
+          reason: 'Temporarily restricted due to multiple independent reports.',
+          durationSec: banSec,
+          nowMs,
+        })
       }
       this.bansByIp.set(fb.ipHash, rec)
     }

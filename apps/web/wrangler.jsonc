@@ -11,9 +11,10 @@
     "FEATURE_KEEPSAKE": "true",
     "FEATURE_SECRET_ROOM": "true",
     "FEATURE_STRANGER_WALL": "true",
-    "FEATURE_AUTO_TRANSLATE": "false",
-    "FEATURE_MISSED_CONNECTIONS": "false",
-    "MODERATION_PROVIDER": "local"
+    "FEATURE_AUTO_TRANSLATE": "true",
+    "FEATURE_MISSED_CONNECTIONS": "true",
+    "MODERATION_PROVIDER": "local",
+    "TRANSLATE_PROVIDER": "mock"
   },
   "d1_databases": [
     {

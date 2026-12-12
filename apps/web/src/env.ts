@@ -1,12 +1,18 @@
 import type { RuntimeEnvLike } from '@chatin/core'
+import type { WorkersAiBindingLike } from '@chatin/plugin-translate'
 
 export interface CloudflareEnv extends RuntimeEnvLike {
   MATCH_QUEUE: DurableObjectNamespace
   CHAT_ROOM: DurableObjectNamespace
   SECRET_ROOM: DurableObjectNamespace
   DB?: D1Database
+  AI?: WorkersAiBindingLike
   MODERATION_PROVIDER?: string
+  TRANSLATE_PROVIDER?: string
   OPENAI_API_KEY?: string
+  OPENAI_TRANSLATE_MODEL?: string
+  STRIPE_SECRET_KEY?: string
+  STRIPE_WEBHOOK_SECRET?: string
 }
 
 export interface RoomTokenPayload {
@@ -16,6 +22,9 @@ export interface RoomTokenPayload {
   ipHash: string
   country: string | null
   hideIp: boolean
+  lang: string
+  autoTranslate: boolean
+  translatePassId: string | null
   shard: number
 }
 
