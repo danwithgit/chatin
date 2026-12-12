@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as MissedConnectionsRouteImport } from './routes/missed-connections'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RulesRouteImport } from './routes/rules'
 import { Route as SecretRouteImport } from './routes/secret'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MissedConnectionsRoute = MissedConnectionsRouteImport.update({
+  id: '/missed-connections',
+  path: '/missed-connections',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -56,6 +62,7 @@ const RCodeRoute = RCodeRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/map': typeof MapRoute
+  '/missed-connections': typeof MissedConnectionsRoute
   '/privacy': typeof PrivacyRoute
   '/rules': typeof RulesRoute
   '/secret': typeof SecretRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/map': typeof MapRoute
+  '/missed-connections': typeof MissedConnectionsRoute
   '/privacy': typeof PrivacyRoute
   '/rules': typeof RulesRoute
   '/secret': typeof SecretRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/map': typeof MapRoute
+  '/missed-connections': typeof MissedConnectionsRoute
   '/privacy': typeof PrivacyRoute
   '/rules': typeof RulesRoute
   '/secret': typeof SecretRoute
@@ -84,13 +93,29 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/map' | '/privacy' | '/rules' | '/secret' | '/wall' | '/r/$code'
+    | '/'
+    | '/map'
+    | '/missed-connections'
+    | '/privacy'
+    | '/rules'
+    | '/secret'
+    | '/wall'
+    | '/r/$code'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/map' | '/privacy' | '/rules' | '/secret' | '/wall' | '/r/$code'
+  to:
+    | '/'
+    | '/map'
+    | '/missed-connections'
+    | '/privacy'
+    | '/rules'
+    | '/secret'
+    | '/wall'
+    | '/r/$code'
   id:
     | '__root__'
     | '/'
     | '/map'
+    | '/missed-connections'
     | '/privacy'
     | '/rules'
     | '/secret'
@@ -101,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   MapRoute: typeof MapRoute
+  MissedConnectionsRoute: typeof MissedConnectionsRoute
   PrivacyRoute: typeof PrivacyRoute
   RulesRoute: typeof RulesRoute
   SecretRoute: typeof SecretRoute
@@ -122,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/missed-connections': {
+      id: '/missed-connections'
+      path: '/missed-connections'
+      fullPath: '/missed-connections'
+      preLoaderRoute: typeof MissedConnectionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -165,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   MapRoute: MapRoute,
+  MissedConnectionsRoute: MissedConnectionsRoute,
   PrivacyRoute: PrivacyRoute,
   RulesRoute: RulesRoute,
   SecretRoute: SecretRoute,

@@ -134,19 +134,53 @@ npm run deploy
 
 ## 3. 后续开发路线图（可直接按阶段接手）
 
-### Iteration 1 — P1 社媒传播钩子与冷启动利器（✅ 已完成核心项）
+### Iteration 1 — P1 社媒传播钩子与冷启动模块（✅ 已完成）
 - [x] **F-09 World Map（世界地图 `/map`）**：本地自动点亮 + Light/Dark 二维码 PNG 导出 + JSON 本地备份导入/导出。
 - [x] **F-10 Keepsake Ticket（登机牌纪念票）**：聊天结束纯前端 Canvas 本地生成 PNG 登机牌。
 - [x] **F-11 Secret Rooms（私密排队房 `/secret` & `/r/$code`）**：独立 `SecretRoomDO` + FIFO 排队 + 实时排位推送 + 房主切人与关闭。
 - [x] **F-12 Stranger Wall（陌生人留言墙 `/wall`）**：接入 D1 + `@chatin/plugin-moderation` 审核插件 + 3 天自动过期。
-- [ ] **F-13 可选话题破冰 / 兴趣标签（可选增强）**：开场冷场一键破冰问题 + 软匹配标签（5 秒未命中自动降级全局池）。
+- [x] **F-13 随机破冰问题卡**：聊天输入框旁内置一键中英双语随机破冰话题按钮。
 
-### Iteration 2 — P2 痛点微付费与风控持久化（有自然流量后开启）
-- [ ] **D1 持久化封禁与通票表**：在 `wrangler.jsonc` 绑定真实 D1 数据库，将 `bans` 从内存升级到全局 D1（跨分片共享 2h/24h 封禁），实现 `passes` 表的 CRUD 与迁移脚本。
-- [ ] **F-14 Stripe 24h 匿名通票 + 恢复码**：新增 `packages/plugins/billing-stripe`，实现 Stripe Checkout、Webhook 验签、独立 `chatin_pass` `HttpOnly` Cookie、`PASS-XXXX-XXXX` 恢复码及 `active_session_nonce` 单设备防共享轮换。
-- [ ] **F-15 Auto-Translate（发送前实时直译）**：新增 `packages/plugins/translate`（支持 Workers AI / OpenAI / DeepL Provider 接口），在 `ChatRoomDO` 收到消息后按对方语言翻译直达，并扣减单通票硬配额（单房 500 条 / 24h 3000 条）。
-- [ ] **F-16 / F-17 国家排除与隐藏 IP UI**：接通已预留的 `excludedCountries`、`hideIp` 协议与 `chatin_pass` 服务端鉴权。
-- [ ] **F-18 Missed Connections（寻人启事墙 `/missed-connections`）**：$5 付费发帖、一键生成社媒寻人海报、本地私钥 `authorSecret` 查看免费私密回复与标记 `Found`。
+---
+
+### Iteration 2 — P2 痛点微付费闭环、自动直译与寻人启事墙（2026-12-12）
+
+**状态**：✅ 已完成并通过类型检查、16 项单元测试、生产构建、Wrangler 校验与全量真机 `workerd` E2E 实测
+
+#### 已交付模块与文件
+- **可插拔翻译插件**：`packages/plugins/translate/`（`@chatin/plugin-translate`）
+  - 统一 `TranslationProvider` 接口，内置 `OpenAITranslationProvider`（显式 `store: false` 保护隐私）、`WorkersAITranslationProvider`（`@cf/meta/m2m100-1.2b`）与本地/测试用 `MockTranslationProvider`。
+  - 接入 `ChatRoomDO` 实现**发送前直译**（`translatedText` 随消息直达对方，无原文闪烁），单房上限 500 条 + D1 原子配额扣减（每张 24h 通票 3000 条硬熔断）。
+  - 实测修复并发发消息跨外部 `await` 时的 `loadMeta/saveMeta` 覆盖竞态。
+- **可插拔 Stripe 支付插件**：`packages/plugins/billing-stripe/`（`@chatin/plugin-billing-stripe`）
+  - 零重型 SDK 依赖，纯 Web Crypto HMAC-SHA256 实现 Stripe Webhook 验签（`verifyStripeWebhookSignature`）与 Checkout Session 创建/查询。
+- **D1 统一持久层**：`apps/web/src/lib/d1-store.ts`
+  - **跨分片全局封禁（`bans`）**：`MatchQueueDO` 3 人独立举报自动落 D1 并在 `join_queue` 跨分片生效。
+  - **双 Cookie 24h 匿名通票（`passes`）**：独立 `chatin_pass` `HttpOnly` 签名 Cookie + `PASS-XXXX-XXXX` 短恢复码 + 恢复时自动轮换 `active_session_nonce` 使旧浏览器立即失效（彻底防 WebView 丢凭证与多端共享）。
+  - 开源自托管模式（`ENABLE_BILLING=false`）支持 1 键免费领取真实 D1 24h 通票体验全链路；开启 `ENABLE_BILLING=true` + 配置 `STRIPE_SECRET_KEY` 后无缝切入 $2 / 24h Stripe Checkout。
+- **聊天设置与 F-13 破冰卡**：`apps/web/src/features/chat/`（`ChatSettingsDrawer.tsx`、`preferences.ts`）
+  - 支持语言选择、自动双向翻译开关、Hide IP 开关、多选国家排除芯片与自定义 ISO-2、恢复码复制/恢复以及聊天内一键随机破冰话题。
+- **F-18 寻人启事墙（`/missed-connections`）**：`apps/web/src/features/missed-connections/` + `apps/web/src/routes/missed-connections.tsx`
+  - 发帖生成本地私钥 `authorSecret`（服务端仅存 `SHA256` Hash）；任何人可免费私密回复（自动内容审核）；仅发帖人持私钥可解锁查看信箱并点击「确认已找到」关闭回复；支持 `?post=` 直链高亮与纯浏览器 1080×1350 寻人海报 PNG（带二维码，绝不泄露私钥）。
+
+#### 验证结果
+- `npm run typecheck`：0 errors
+- `npm test`：16 / 16 单元测试通过（`core` 11 项 + `moderation` 2 项 + `translate` 2 项 + `billing-stripe` 1 项）
+- `npm run build` & `wrangler deploy --dry-run`：通过
+- 本地 `vite dev`（`workerd`）P2 端到端实测：
+  - `/missed-connections` SSR 返回 `200`
+  - 24h 通票签发 → 恢复码转移到浏览器 B → 浏览器 A 旧 Cookie 立即失效（`aBefore: 1 -> bAfter: 1 -> aInvalidated: 0`）
+  - 双向发送前自动直译（`en <-> zh`）+ D1 原子配额扣减（`d1QuotaUsed: 2`）+ `Hide IP` 对方收到 `country: null`
+  - 寻人启事：发帖 `201` → 免费私密回复 `201` → 错私钥 `403` → 正确私钥读取信箱 `200` → 标记已找到 `200` → 已找到后再回复被拒 `410`
+
+---
+
+### Iteration 2 — P2 清单（✅ 已完成）
+- [x] **D1 持久化封禁与通票表**
+- [x] **F-14 Stripe 24h 匿名通票 + 恢复码与单设备轮换**
+- [x] **F-15 Auto-Translate 发送前实时直译**
+- [x] **F-16 / F-17 国家排除与隐藏 IP 设置面板**
+- [x] **F-18 Missed Connections 寻人启事墙 + 寻人海报 PNG**
 
 ### Iteration 3 — P3 观测与正式开源
 - [ ] **F-19 轻量观测与熔断**：记录在线人数、匹配耗时、封禁数与翻译日预算自动熔断。

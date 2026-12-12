@@ -51,6 +51,9 @@ function RootLayout() {
                 <Link to="/" className="hover:text-zinc-100">
                   {t.navChat}
                 </Link>
+                <Link to="/missed-connections" className="text-indigo-300 hover:text-indigo-200">
+                  {t.navMissed}
+                </Link>
                 <Link to="/map" className="hover:text-zinc-100">
                   {t.navMap}
                 </Link>
